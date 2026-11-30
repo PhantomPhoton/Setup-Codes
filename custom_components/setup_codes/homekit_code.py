@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .matter_code import SetupCodeError
 
 _INVALID_SETUP_CODES = frozenset(
@@ -21,11 +23,21 @@ _INVALID_SETUP_CODES = frozenset(
     }
 )
 
-# HAP setup payload: X-HM:// + 9 base-36 chars + 4-char Setup ID
+# HAP setup payload: X-HM:// + 9 base-36 chars + 4-char Setup ID.
+#
+# The 9 base-36 chars encode one integer laid out as:
+#   bits 43-45  version, must be 0
+#   bits 39-42  reserved, must be 0
+#   bits 31-38  accessory category
+#   bits 27-30  pairing-method flags, any combination: NFC (1), IP (2),
+#               BLE (4), WAC (8). Bit 30 is the WAC flag, so it is NOT
+#               reserved: accessories that advertise WAC are valid.
+#   bits  0-26  8-digit setup code
 _BASE36_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _BASE36_DECODE = {char: index for index, char in enumerate(_BASE36_ALPHABET)}
 _PAYLOAD_LEN = 9
 _SETUP_ID_LEN = 4
+_SETUP_ID_RE = re.compile(r"[0-9A-Za-z]{4}")
 _SETUP_CODE_BITS = 27
 _SETUP_CODE_MASK = (1 << _SETUP_CODE_BITS) - 1
 _SETUP_CODE_MAX = 99999999
@@ -44,15 +56,15 @@ def parse_xhm_payload(raw: str) -> dict[str, str | int] | None:
     setup_id = rest[_PAYLOAD_LEN:]
     if any(char not in _BASE36_DECODE for char in encoded):
         return None
-    if not setup_id.isalnum():
+    # ASCII only, like the panel. str.isalnum() also accepts non-ASCII letters.
+    if _SETUP_ID_RE.fullmatch(setup_id) is None:
         return None
     value = 0
     for char in encoded:
         value = value * 36 + _BASE36_DECODE[char]
     version = (value >> 43) & 0x7
     reserved = (value >> 39) & 0xF
-    bit30 = (value >> 30) & 1
-    if version != 0 or reserved != 0 or bit30 != 0:
+    if version != 0 or reserved != 0:
         return None
     code_int = value & _SETUP_CODE_MASK
     if code_int > _SETUP_CODE_MAX:

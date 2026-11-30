@@ -588,8 +588,10 @@
     }
     const version = Math.floor(value / 2 ** 43) & 0x7;
     const reserved = Math.floor(value / 2 ** 39) & 0xf;
-    const bit30 = Math.floor(value / 2 ** 30) & 1;
-    if (version !== 0 || reserved !== 0 || bit30 !== 0) {
+    // Bits 27-30 are pairing-method flags (NFC, IP, BLE, WAC) and may be set in
+    // any combination, so only version and reserved are checked. Keep this in
+    // sync with homekit_code.py.
+    if (version !== 0 || reserved !== 0) {
       return null;
     }
     const codeInt = value % 2 ** 27;
