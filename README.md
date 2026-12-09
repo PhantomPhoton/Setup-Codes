@@ -18,6 +18,16 @@ Paste an `MT:` QR payload or the **11-digit** code printed on the device (`XXXX-
 
 An `MT:` payload also shows a QR in the details dialog. Typed 11- or 21-digit codes do not.
 
+### Scanning a QR code
+
+The details dialog has a **Scan QR** button next to the code field. It puts the scanned `MT:`, `X-HM://` or SmartStart `90…` payload in the field and adds the readable code you type when pairing to **Notes** (`Pairing code: 3497-011-2332`, HomeKit `Setup code: …`, Z-Wave `PIN: …`), unless Notes already holds it. Click **Save** to store both. A QR code of the wrong kind (a support link, another protocol) is rejected and scanning continues.
+
+* In the Home Assistant companion app the app's own scanner opens, the same one used when adding a Matter device.
+* In a browser the live camera is used. Browsers only allow the camera over HTTPS (or `localhost`).
+* **Photo / image** works everywhere, also over plain HTTP: take a photo of the code or pick a screenshot.
+
+Decoding happens in the browser (BarcodeDetector where available, otherwise [jsQR](https://github.com/cozmo/jsQR)); nothing is uploaded.
+
 ### HomeKit
 
 Paste an `X-HM://` QR payload or the **8-digit** code (`XXX-XX-XXX`). Repeating digits, `12345678`, and `87654321` are rejected.
@@ -76,7 +86,7 @@ The sheet is built in your browser and is not sent anywhere, but it contains you
 
 ## Thanks
 
-QR codes in the panel are generated with [uqr](https://github.com/unjs/uqr) (MIT), which builds on [Nayuki’s QR Code generator](https://www.nayuki.io/page/qr-code-generator-library). Thanks to Project Nayuki and Anthony Fu.
+QR codes in the panel are generated with [uqr](https://github.com/unjs/uqr) (MIT), which builds on [Nayuki’s QR Code generator](https://www.nayuki.io/page/qr-code-generator-library). Thanks to Project Nayuki and Anthony Fu. QR codes are read with [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) when the browser has no BarcodeDetector.
 
 # My other Home Assistant custom components
 

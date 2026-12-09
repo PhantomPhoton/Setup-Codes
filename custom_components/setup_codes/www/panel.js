@@ -801,6 +801,53 @@
   const loadQrLibrary = () => loadStaticLibrary("qr.js", "SetupCodesQR");
   const loadBackupLibrary = () =>
     loadStaticLibrary("backup.js", "SetupCodesBackup");
+  const loadScannerLibrary = () =>
+    loadStaticLibrary("scanner.js", "SetupCodesScanner");
+  const loadJsQrLibrary = () => loadStaticLibrary("jsqr.js", "SetupCodesJsQR");
+
+  const SCAN_TEXT = {
+    matter: {
+      title: "Scan Matter QR code",
+      description:
+        "Scan the QR code on the device, its box or its manual. The MT:… payload is put in the setup code field.",
+      wrong: "That QR code is not a Matter setup code (those start with MT:).",
+    },
+    homekit: {
+      title: "Scan HomeKit QR code",
+      description:
+        "Scan the HomeKit QR code on the device or its manual. The X-HM://… payload is put in the setup code field.",
+      wrong: "That QR code is not a HomeKit setup code (those start with X-HM://).",
+    },
+    zwave: {
+      title: "Scan Z-Wave SmartStart QR code",
+      description:
+        "Scan the SmartStart QR code on the device or its box. The 90… payload is put in the DSK / QR field.",
+      wrong: "That QR code is not a Z-Wave SmartStart code (those are digits starting with 90).",
+    },
+  };
+
+  // Only accept the protocol's own QR payload, so a random QR (a URL, the
+  // manual's support link) or a manual code is not stored by mistake.
+  function scannedCodeProblem(protocol, raw) {
+    const text = String(raw || "").trim();
+    const upper = text.toUpperCase();
+    if (protocol === "homekit") {
+      if (!upper.startsWith("X-HM:")) {
+        return SCAN_TEXT.homekit.wrong;
+      }
+      return validateHomekitSetupCode(text);
+    }
+    if (protocol === "zwave") {
+      if (!/^90\d+$/.test(text)) {
+        return SCAN_TEXT.zwave.wrong;
+      }
+      return validateZwaveSetupCode(text);
+    }
+    if (!upper.startsWith("MT:")) {
+      return SCAN_TEXT.matter.wrong;
+    }
+    return validateMatterManualCode(text);
+  }
 
   function qrPayloadFromSetup(protocol, raw) {
     const stripped = String(raw || "").trim();
@@ -939,6 +986,27 @@
       return "Setup code";
     }
     return "Pairing code";
+  }
+
+  // After a scan, write the human-readable code (the one you type when
+  // pairing) into Notes as "Pairing code: 3497-011-2332". Skipped when Notes
+  // already holds that code; other notes are kept and the line is appended.
+  function addPairingCodeToNotes(notesEl, protocol, scanned) {
+    if (!notesEl) {
+      return;
+    }
+    const code = extractedPairingDisplay(protocol, scanned);
+    if (!code) {
+      return;
+    }
+    const digits = code.replace(/\D/g, "");
+    const existing = String(notesEl.value || "");
+    if (digits && existing.replace(/\D/g, "").includes(digits)) {
+      return;
+    }
+    const line = `${extractedPairingLabel(protocol)}: ${code}`;
+    notesEl.value = existing.trim() ? `${existing.replace(/\s+$/, "")}\n${line}` : line;
+    notesEl.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   function extractedPairingDisplay(protocol, raw) {
@@ -1959,7 +2027,19 @@
           input.placeholder = "MT:… or 11/21-digit Matter pairing code";
         }
       }
-      inputLabel.append(input);
+      const inputRow = document.createElement("div");
+      inputRow.className = "setup-codes-input-row";
+      const scanButton = document.createElement("button");
+      scanButton.type = "button";
+      scanButton.className = "setup-codes-scan";
+      scanButton.textContent = "Scan QR";
+      scanButton.title = (SCAN_TEXT[protocol] || SCAN_TEXT.matter).title;
+      scanButton.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        void this._scanIntoInput(protocol, input, scanButton, error, notes);
+      });
+      inputRow.append(input, scanButton);
+      inputLabel.append(inputRow);
       if (extractedValue) {
         input.addEventListener("input", () => {
           extractedValue.textContent = dash(
@@ -2026,6 +2106,39 @@
       this.append(overlay);
       this._dialog = overlay;
       this._injectDialogStyles();
+      input.focus();
+    }
+
+    async _scanIntoInput(protocol, input, button, errorEl, notesEl) {
+      const text = SCAN_TEXT[protocol] || SCAN_TEXT.matter;
+      button.disabled = true;
+      let scanned = null;
+      try {
+        const scanner = await loadScannerLibrary();
+        scanned = await scanner.scan({
+          host: this,
+          hass: this._hass,
+          title: text.title,
+          description: text.description,
+          validate: (value) => scannedCodeProblem(protocol, value),
+          loadDecoder: loadJsQrLibrary,
+        });
+      } catch (err) {
+        notify(this, err?.message || "Could not start the QR scanner");
+      } finally {
+        button.disabled = false;
+      }
+      if (!scanned || !input.isConnected) {
+        return;
+      }
+      input.value = scanned;
+      // Same path as typing, so the QR preview and pairing code update.
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (errorEl) {
+        errorEl.hidden = true;
+        errorEl.textContent = "";
+      }
+      addPairingCodeToNotes(notesEl, protocol, scanned);
       input.focus();
     }
 
@@ -2339,6 +2452,30 @@
           border: 1px solid var(--divider-color);
           border-radius: 8px;
           padding: 10px 12px;
+        }
+        .setup-codes-input-row {
+          display: flex;
+          gap: 8px;
+          align-items: stretch;
+        }
+        .setup-codes-input-row input {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        .setup-codes-dialog button.setup-codes-scan {
+          font: inherit;
+          font-size: var(--ha-font-size-m, 14px);
+          border: none;
+          border-radius: 8px;
+          padding: 0 14px;
+          cursor: pointer;
+          white-space: nowrap;
+          background: var(--primary-color);
+          color: var(--text-primary-color, #fff);
+        }
+        .setup-codes-dialog button.setup-codes-scan:disabled {
+          opacity: 0.5;
+          cursor: default;
         }
         .setup-codes-dialog textarea {
           min-height: 72px;
