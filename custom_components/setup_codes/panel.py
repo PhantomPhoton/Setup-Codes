@@ -18,7 +18,7 @@ from .const import (
 
 WWW_DIR = Path(__file__).parent / "www"
 _STATIC_REGISTERED = False
-_WWW_FILES = ("panel.js", "qr.js", "backup.js")
+_WWW_FILES = ("panel.js", "qr.js", "backup.js", "scanner.js", "jsqr.js")
 
 
 def static_asset_version() -> str:
